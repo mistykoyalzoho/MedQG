@@ -1,6 +1,8 @@
 # Step 2 CK practice item
 
-A 47-year-old woman with a history of three episodes of post-prandial right upper quadrant pain presents with recurrence of pain and new onset dark urine this morning. She denies fever or chills. On examination, she is alert, afebrile, and has mild scleral icterus. Abdominal examination reveals tenderness in the right upper quadrant without guarding. Laboratory studies show a total bilirubin of 3.2 mg/dL and an elevated alkaline phosphatase. White blood cell count and lipase are within normal limits. An abdominal ultrasound demonstrates gallbladder stones and an 8-mm common bile duct, but no visible duct stone, gallbladder wall thickening, or pericholecystic fluid.
+Typical band: the vignette and lead-in together are 146 words, inside the 126 to 168 word range requested by `data/inputs/step2_ck_example.jsonl`.
+
+A 47-year-old woman with a history of three episodes of postprandial right upper quadrant pain presents with recurrence of pain and new dark urine this morning. Each prior episode lasted several hours and resolved without treatment. She denies fever, chills, and vomiting. On examination she is alert. Temperature is 36.8°C, heart rate is 78/min, and blood pressure is 124/76 mm Hg. She has mild scleral icterus and right upper quadrant tenderness without guarding. Laboratory studies show a total bilirubin of 3.2 mg/dL and an elevated alkaline phosphatase. The white blood cell count and lipase are within normal limits. Abdominal ultrasound shows gallbladder stones and an 8-mm common bile duct, with no visible duct stone, gallbladder wall thickening, or pericholecystic fluid. Surgery has asked for assessment of the common bile duct before cholecystectomy.
 
 Which of the following is the most appropriate next diagnostic step?
 

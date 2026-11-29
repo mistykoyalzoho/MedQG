@@ -1,6 +1,6 @@
 # MedQG
 
-Generate original Step 2 CK practice questions from clinical notes. [Try a generated question](examples/step2-ck.md).
+Generate original Step 2 CK practice questions from clinical notes. [Try a sample question](examples/step2-ck.md).
 
 ## Generate a Step 2 CK practice question
 

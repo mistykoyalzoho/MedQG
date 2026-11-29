@@ -27,7 +27,9 @@ class GenerationTests(unittest.TestCase):
         self.item = {
             "vignette": "A patient presents with a symptom.",
             "lead_in": "What is the next step?",
-            "options": dict(zip("ABCDE", ["First", "Second", "Third", "Fourth", "Fifth"])),
+            "options": dict(
+                zip("ABCDE", ["First", "Second", "Third", "Fourth", "Fifth"])
+            ),
             "correct_answer": "A",
             "explanation": "First is indicated.",
             "option_explanations": dict.fromkeys("ABCDE", "Reason for this option."),
@@ -35,7 +37,10 @@ class GenerationTests(unittest.TestCase):
             "physician_task": b["physician_tasks"][0]["name"],
             "disciplines": [b["disciplines"][0]["name"]],
             "nutrition": False,
-            "closest_alternative": {"option": "B", "decision_pivot": "The finding favors A."},
+            "closest_alternative": {
+                "option": "B",
+                "decision_pivot": "The finding favors A.",
+            },
         }
         self.solved = {
             "chosen_answer": "A",
@@ -80,13 +85,19 @@ class GenerationTests(unittest.TestCase):
         self.assertIn("not valid JSON", result["validation_errors"][0])
 
     def test_invalid_structure_and_contradictory_critique(self):
-        item = dict(self.item, correct_answer=[], options=dict.fromkeys("ABCDE", "same"))
+        item = dict(
+            self.item, correct_answer=[], options=dict.fromkeys("ABCDE", "same")
+        )
         self.assertGreaterEqual(len(validate_item(item, load_blueprint())), 2)
         answers = iter(
             [
                 self.item,
                 self.solved,
-                {"pass": True, "issues": ["ambiguous"], "clinical_reasoning": "unclear"},
+                {
+                    "pass": True,
+                    "issues": ["ambiguous"],
+                    "clinical_reasoning": "unclear",
+                },
             ]
         )
         result = generate_item("n", "t", "k", 1, lambda *args: next(answers))
@@ -139,7 +150,9 @@ class GenerationTests(unittest.TestCase):
             ("physician_task", "Patient Care: History and Physical Exam"),
         ]:
             with self.assertRaises(ValueError):
-                generate_item("n", "t", "k", targets={field: value}, provider=lambda *a: self.item)
+                generate_item(
+                    "n", "t", "k", targets={field: value}, provider=lambda *a: self.item
+                )
         answers = iter([self.item, self.solved, self.passed])
         result = generate_item(
             "n",
@@ -163,7 +176,9 @@ class GenerationTests(unittest.TestCase):
             run_iter(source, output_path=output, provider=lambda *args: next(answers))
             saved = json.loads(output.read_text())
             self.assertEqual(saved["clinical_note"], first["clinical_note"])
-            self.assertEqual(saved["content_to_fb"][0]["context"], self.item["vignette"])
+            self.assertEqual(
+                saved["content_to_fb"][0]["context"], self.item["vignette"]
+            )
 
     def test_provider_configuration_error_is_not_retried(self):
         calls = []
@@ -176,11 +191,58 @@ class GenerationTests(unittest.TestCase):
             generate_item("n", "t", "k", provider=fail)
         self.assertEqual(len(calls), 1)
 
+    def test_missing_completion_is_recorded_and_later_rows_continue(self):
+        from src.usmle.run import _read_rows
+
+        calls = {"n": 0}
+
+        def provider(*args):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise ValueError("Provider returned no completion text")
+            if calls["n"] == 2:
+                return self.item
+            if calls["n"] == 3:
+                return self.solved
+            return self.passed
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "rows.jsonl"
+            output = Path(directory) / "out.jsonl"
+            note = "Pain after meals.\u2028No fever."
+            row = {
+                "clinical_note": note,
+                "topic": "Bile duct",
+                "keypoint": "Image first.",
+            }
+            source.write_text(
+                '{"clinical_note": "'
+                + note
+                + '", "topic": "Bile duct", "keypoint": "Image first."}\n'
+                + json.dumps(row)
+                + "\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(len(_read_rows(source)), 2)
+            self.assertIn("\u2028", _read_rows(source)[0]["clinical_note"])
+            run_iter(source, max_attempts=1, output_path=output, provider=provider)
+            saved = [
+                json.loads(line)
+                for line in output.read_text().split("\n")
+                if line.strip()
+            ]
+        self.assertEqual(
+            [row["status"] for row in saved], ["needs_review", "model_reviewed"]
+        )
+        self.assertIn("no completion text", saved[0]["validation_errors"][0])
+
     def test_length_validation_and_retry(self):
         from src.usmle.run import item_word_counts
 
         short_item = dict(self.item, vignette="Short case.")
-        full_item = dict(self.item, vignette="A sufficiently detailed case with findings.")
+        full_item = dict(
+            self.item, vignette="A sufficiently detailed case with findings."
+        )
         profile = {
             "length_targets": {
                 "short": {"min": 1, "max": 4},
@@ -200,14 +262,21 @@ class GenerationTests(unittest.TestCase):
         with patch("src.usmle.run.load_style_profile", return_value=profile):
             result = generate_item("n", "t", "k", provider=provider, max_attempts=2)
         self.assertEqual(result["status"], "model_reviewed")
-        self.assertEqual(result["word_counts"]["stem"], item_word_counts(full_item)["stem"])
+        self.assertEqual(
+            result["word_counts"]["stem"], item_word_counts(full_item)["stem"]
+        )
         self.assertIn("stem must contain", calls[1])
         self.assertIn("near-miss", calls[1])
 
     def test_closest_distractor_required(self):
-        item = dict(self.item, closest_alternative={"option": "A", "decision_pivot": "wrong"})
+        item = dict(
+            self.item, closest_alternative={"option": "A", "decision_pivot": "wrong"}
+        )
         self.assertTrue(
-            any("closest_alternative" in e for e in validate_item(item, load_blueprint()))
+            any(
+                "closest_alternative" in e
+                for e in validate_item(item, load_blueprint())
+            )
         )
 
     def test_malformed_item_has_safe_word_counts_and_history(self):
@@ -217,7 +286,9 @@ class GenerationTests(unittest.TestCase):
         counts = item_word_counts(malformed)
         self.assertEqual(counts["vignette"], 0)
         self.assertEqual(counts["options"], {})
-        legacy = _legacy_history([{"item": malformed, "solver": None, "critique": None}])
+        legacy = _legacy_history(
+            [{"item": malformed, "solver": None, "critique": None}]
+        )
         self.assertEqual(legacy[0]["distractor_options"], "")
 
     def test_batch_length_uses_profile_weights(self):
@@ -235,7 +306,9 @@ class GenerationTests(unittest.TestCase):
         )
 
     def test_two_defensible_answers_require_revision(self):
-        answers = iter([self.item, dict(self.solved, defensible_best_answers=["A", "B"])])
+        answers = iter(
+            [self.item, dict(self.solved, defensible_best_answers=["A", "B"])]
+        )
         result = generate_item("note", "topic", "point", 1, lambda *args: next(answers))
         self.assertEqual(result["status"], "needs_review")
         self.assertIn("unique best answer", result["validation_errors"][0])

@@ -67,6 +67,19 @@ def openai_provider(system, prompt, model=None):
         raise ValueError("Provider returned no completion text") from exc
 
 
+class _MissingCompletion(Exception):
+    """A successful response omitted assistant text. The attempt can be recorded."""
+
+
+def _provider_text(call, system, prompt, model):
+    try:
+        return call(system, prompt, model)
+    except ValueError as exc:
+        if str(exc) != "Provider returned no completion text":
+            raise
+        raise _MissingCompletion(str(exc)) from exc
+
+
 def _parse(value):
     if isinstance(value, dict):
         return value
@@ -83,7 +96,9 @@ def _parse(value):
 
 def count_words(text):
     """Count word-like tokens, including hyphenated and apostrophe words."""
-    return len(re.findall(r"[A-Za-z0-9]+(?:['’/-][A-Za-z0-9]+)*", text, flags=re.UNICODE))
+    return len(
+        re.findall(r"[A-Za-z0-9]+(?:['’/-][A-Za-z0-9]+)*", text, flags=re.UNICODE)
+    )
 
 
 def item_word_counts(item):
@@ -94,7 +109,9 @@ def item_word_counts(item):
         "vignette": count_words(vignette),
         "lead_in": count_words(lead_in),
         "stem": count_words(vignette + " " + lead_in),
-        "options": {k: count_words(v) for k, v in options.items() if isinstance(v, str)},
+        "options": {
+            k: count_words(v) for k, v in options.items() if isinstance(v, str)
+        },
     }
 
 
@@ -116,29 +133,44 @@ def validate_item(item, blueprint, length_range=None):
         errors.append("options must be distinct")
     elif any(
         re.fullmatch(
-            r"(all|none) of (the )?(above|these)( options| answers)?[.!]?", value.strip(), re.I
+            r"(all|none) of (the )?(above|these)( options| answers)?[.!]?",
+            value.strip(),
+            re.I,
         )
         for value in opts.values()
     ):
-        errors.append("replace all/none-of-the-above with a plausible clinical alternative")
-    if not isinstance(item.get("correct_answer"), str) or item["correct_answer"] not in labels:
+        errors.append(
+            "replace all/none-of-the-above with a plausible clinical alternative"
+        )
+    if (
+        not isinstance(item.get("correct_answer"), str)
+        or item["correct_answer"] not in labels
+    ):
         errors.append("correct_answer must be a letter A through E")
     explanations = item.get("option_explanations")
     if (
         not isinstance(explanations, dict)
         or set(explanations) != labels
-        or any(not isinstance(v, str) or not v.strip() for v in (explanations or {}).values())
+        or any(
+            not isinstance(v, str) or not v.strip()
+            for v in (explanations or {}).values()
+        )
     ):
         errors.append("option_explanations must explain each choice A through E")
     if type(item.get("nutrition")) is not bool:
         errors.append("nutrition must be a boolean")
-    for field, category in [("system", "systems"), ("physician_task", "physician_tasks")]:
+    for field, category in [
+        ("system", "systems"),
+        ("physician_task", "physician_tasks"),
+    ]:
         if item.get(field) not in [
             entry["name"]
             for entry in blueprint[category]
             if entry["max_pct"] > 0 and entry["name"] != "Nutrition"
         ]:
-            errors.append(f"{field} must match an applicable Step 2 CK blueprint category")
+            errors.append(
+                f"{field} must match an applicable Step 2 CK blueprint category"
+            )
     disciplines = item.get("disciplines")
     allowed = [entry["name"] for entry in blueprint["disciplines"]]
     if (
@@ -147,7 +179,9 @@ def validate_item(item, blueprint, length_range=None):
         or any(not isinstance(x, str) or x not in allowed for x in disciplines)
         or len(set(disciplines)) != len(disciplines)
     ):
-        errors.append("disciplines must be a nonempty list of distinct Step 2 CK clinical sciences")
+        errors.append(
+            "disciplines must be a nonempty list of distinct Step 2 CK clinical sciences"
+        )
     closest = item.get("closest_alternative")
     if (
         not isinstance(closest, dict)
@@ -162,7 +196,9 @@ def validate_item(item, blueprint, length_range=None):
         )
     if (
         length_range
-        and not length_range["min"] <= item_word_counts(item)["stem"] <= length_range["max"]
+        and not length_range["min"]
+        <= item_word_counts(item)["stem"]
+        <= length_range["max"]
     ):
         errors.append(
             f"stem must contain {length_range['min']}–{length_range['max']} words; measured {item_word_counts(item)['stem']}"
@@ -175,7 +211,9 @@ def _critique_errors(critique):
     if type(critique.get("pass")) is not bool:
         errors.append("critique pass must be a boolean")
     issues = critique.get("issues")
-    if not isinstance(issues, list) or any(not isinstance(x, str) or not x.strip() for x in issues):
+    if not isinstance(issues, list) or any(
+        not isinstance(x, str) or not x.strip() for x in issues
+    ):
         errors.append("critique issues must be a list of nonempty strings")
     elif critique.get("pass") is True and issues:
         errors.append("passing critique cannot contain issues")
@@ -190,7 +228,13 @@ def _critique_errors(critique):
 
 
 def generate_item(
-    clinical_note, topic, keypoint, max_attempts=3, provider=None, model=None, targets=None
+    clinical_note,
+    topic,
+    keypoint,
+    max_attempts=3,
+    provider=None,
+    model=None,
+    targets=None,
 ):
     """Return the final candidate and bounded generation/critique history.
 
@@ -203,12 +247,19 @@ def generate_item(
         or not 1 <= max_attempts <= 5
     ):
         raise ValueError("max_attempts must be between 1 and 5")
-    for name, value in [("clinical_note", clinical_note), ("topic", topic), ("keypoint", keypoint)]:
+    for name, value in [
+        ("clinical_note", clinical_note),
+        ("topic", topic),
+        ("keypoint", keypoint),
+    ]:
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"{name} must be nonempty text")
     blueprint = load_blueprint()
     targets = targets or {}
-    for field, category in [("system", "systems"), ("physician_task", "physician_tasks")]:
+    for field, category in [
+        ("system", "systems"),
+        ("physician_task", "physician_tasks"),
+    ]:
         if field in targets and targets[field] not in [
             entry["name"]
             for entry in blueprint[category]
@@ -219,12 +270,15 @@ def generate_item(
         not isinstance(targets["disciplines"], list)
         or not targets["disciplines"]
         or any(
-            not isinstance(x, str) or x not in [entry["name"] for entry in blueprint["disciplines"]]
+            not isinstance(x, str)
+            or x not in [entry["name"] for entry in blueprint["disciplines"]]
             for x in targets["disciplines"]
         )
     ):
         raise ValueError("disciplines must be a list of Step 2 CK clinical sciences")
-    if "disciplines" in targets and len(set(targets["disciplines"])) != len(targets["disciplines"]):
+    if "disciplines" in targets and len(set(targets["disciplines"])) != len(
+        targets["disciplines"]
+    ):
         raise ValueError("requested disciplines must be distinct")
     if "nutrition" in targets and type(targets["nutrition"]) is not bool:
         raise ValueError("nutrition target must be a boolean")
@@ -278,46 +332,65 @@ def generate_item(
             )
         )
         candidate, critique, solver, errors = None, None, None, []
-        raw = call(SYSTEM, prompt, model)
         try:
-            candidate = _parse(raw)
-            errors = validate_item(candidate, blueprint, length_range)
-            for field, requested in targets.items():
-                if field in ("system", "physician_task", "disciplines", "nutrition") and (
-                    set(candidate[field]) != set(requested)
-                    if field == "disciplines" and not errors
-                    else candidate.get(field) != requested
-                ):
-                    errors.append(f"{field} does not match requested target")
-        except ValueError as exc:
+            raw = _provider_text(call, SYSTEM, prompt, model)
+        except _MissingCompletion as exc:
             errors = [str(exc)]
+        else:
+            try:
+                candidate = _parse(raw)
+                errors = validate_item(candidate, blueprint, length_range)
+                for field, requested in targets.items():
+                    if field in (
+                        "system",
+                        "physician_task",
+                        "disciplines",
+                        "nutrition",
+                    ) and (
+                        set(candidate[field]) != set(requested)
+                        if field == "disciplines" and not errors
+                        else candidate.get(field) != requested
+                    ):
+                        errors.append(f"{field} does not match requested target")
+            except ValueError as exc:
+                errors = [str(exc)]
         if not errors:
-            blind_item = {key: candidate[key] for key in ("vignette", "lead_in", "options")}
+            blind_item = {
+                key: candidate[key] for key in ("vignette", "lead_in", "options")
+            }
             solve_prompt = (
                 "Solve this item independently using only the stem and choices. "
                 "Return JSON with chosen_answer (one letter A-E), defensible_best_answers (array of letters), and clinical_reasoning (text). List every equally defensible best answer given the patient facts. "
                 "Do not assume an answer key.\nItem: " + json.dumps(blind_item)
             )
-            raw = call(SYSTEM, solve_prompt, model)
             try:
-                solver = _parse(raw)
-                if (
-                    not isinstance(solver.get("chosen_answer"), str)
-                    or solver["chosen_answer"] not in "ABCDE"
-                    or len(solver["chosen_answer"]) != 1
-                ):
-                    errors.append("independent chosen_answer must be A through E")
-                if solver.get("defensible_best_answers") != [solver.get("chosen_answer")]:
-                    errors.append(
-                        "Blind solve did not identify a unique best answer. Replace a coequal choice or supply a clinically decisive finding."
-                    )
-                if (
-                    not isinstance(solver.get("clinical_reasoning"), str)
-                    or not solver["clinical_reasoning"].strip()
-                ):
-                    errors.append("independent clinical_reasoning must be nonempty text")
-            except ValueError as exc:
+                raw = _provider_text(call, SYSTEM, solve_prompt, model)
+            except _MissingCompletion as exc:
                 errors.append(str(exc))
+            else:
+                try:
+                    solver = _parse(raw)
+                    if (
+                        not isinstance(solver.get("chosen_answer"), str)
+                        or solver["chosen_answer"] not in "ABCDE"
+                        or len(solver["chosen_answer"]) != 1
+                    ):
+                        errors.append("independent chosen_answer must be A through E")
+                    if solver.get("defensible_best_answers") != [
+                        solver.get("chosen_answer")
+                    ]:
+                        errors.append(
+                            "Blind solve did not identify a unique best answer. Replace a coequal choice or supply a clinically decisive finding."
+                        )
+                    if (
+                        not isinstance(solver.get("clinical_reasoning"), str)
+                        or not solver["clinical_reasoning"].strip()
+                    ):
+                        errors.append(
+                            "independent clinical_reasoning must be nonempty text"
+                        )
+                except ValueError as exc:
+                    errors.append(str(exc))
         if not errors:
             critique_prompt = (
                 "Review the item and the independent solution. Check factual accuracy, a single defensible best answer, "
@@ -346,12 +419,16 @@ def generate_item(
                 + "\nSource input: "
                 + json.dumps(source)
             )
-            raw = call(SYSTEM, critique_prompt, model)
             try:
-                critique = _parse(raw)
-                errors.extend(_critique_errors(critique))
-            except ValueError as exc:
+                raw = _provider_text(call, SYSTEM, critique_prompt, model)
+            except _MissingCompletion as exc:
                 errors.append(str(exc))
+            else:
+                try:
+                    critique = _parse(raw)
+                    errors.extend(_critique_errors(critique))
+                except ValueError as exc:
+                    errors.append(str(exc))
             if solver["chosen_answer"] != candidate["correct_answer"]:
                 errors.append(
                     "Independent answer "
@@ -435,7 +512,9 @@ def _legacy_history(history):
 
 def autofb_usmleqgen(clinical_note, keypoint, topic, max_attempts=3):
     """Compatibility entry point; returns the attempt history."""
-    return _legacy_history(generate_item(clinical_note, topic, keypoint, max_attempts)["history"])
+    return _legacy_history(
+        generate_item(clinical_note, topic, keypoint, max_attempts)["history"]
+    )
 
 
 def _read_rows(path):
@@ -443,7 +522,9 @@ def _read_rows(path):
     try:
         data = json.loads(text)
     except json.JSONDecodeError:
-        data = [json.loads(line) for line in text.splitlines() if line.strip()]
+        # Split on newline only. splitlines() also breaks on U+2028 and U+2029,
+        # which a JSON string may contain.
+        data = [json.loads(line) for line in text.split("\n") if line.strip()]
     if isinstance(data, dict):
         data = [data]
     if not isinstance(data, list) or any(not isinstance(row, dict) for row in data):
@@ -463,7 +544,9 @@ def _batch_length(index, profile):
     return "long"
 
 
-def run_iter(inputs_file_path, max_attempts=3, output_path=None, model=None, provider=None):
+def run_iter(
+    inputs_file_path, max_attempts=3, output_path=None, model=None, provider=None
+):
     rows = _read_rows(inputs_file_path)
     output_path = Path(output_path or (str(inputs_file_path) + ".iter.out.jsonl"))
     if output_path.resolve() == Path(inputs_file_path).resolve():
@@ -476,11 +559,19 @@ def run_iter(inputs_file_path, max_attempts=3, output_path=None, model=None, pro
     # Exclusive creation prevents accidental loss or duplication on reruns.
     with output_path.open("x", encoding="utf-8") as out:
         for index, row in enumerate(rows):
-            if row.get("status") == "success":  # Completed records from the original batch runner.
+            if (
+                row.get("status") == "success"
+            ):  # Completed records from the original batch runner.
                 continue
             targets = {
                 key: row[key]
-                for key in ("system", "physician_task", "disciplines", "nutrition", "length")
+                for key in (
+                    "system",
+                    "physician_task",
+                    "disciplines",
+                    "nutrition",
+                    "length",
+                )
                 if key in row and row[key] is not None
             }
             targets.setdefault("length", _batch_length(index, batch_profile))
@@ -495,7 +586,11 @@ def run_iter(inputs_file_path, max_attempts=3, output_path=None, model=None, pro
             )
             out.write(
                 json.dumps(
-                    {**row, **result, "content_to_fb": _legacy_history(result["history"])},
+                    {
+                        **row,
+                        **result,
+                        "content_to_fb": _legacy_history(result["history"]),
+                    },
                     ensure_ascii=False,
                 )
                 + "\n"
